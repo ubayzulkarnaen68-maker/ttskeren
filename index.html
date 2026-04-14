@@ -1,0 +1,1024 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Teka-Teki Silang 3D</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- React & ReactDOM -->
+    <script crossorigin src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+    <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+    <!-- Babel for JSX -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <!-- Phosphor Icons -->
+    <script src="https://unpkg.com/@phosphor-icons/web"></script>
+
+    <script>
+        tailwind.config = {
+            theme: {
+                extend: {
+                    boxShadow: {
+                        '3d': '0 4px 0 0 rgba(0, 0, 0, 0.3), 0 8px 15px rgba(0,0,0,0.4)',
+                        '3d-inner': 'inset 0 4px 0 0 rgba(255, 255, 255, 0.2)',
+                        'cell': 'inset 0 2px 4px rgba(0,0,0,0.1), 0 2px 0 #1e40af',
+                    }
+                }
+            }
+        }
+    </script>
+    <style>
+        :root {
+            /* Responsiveness Variables for TTS Grid */
+            --cell-size: 28px;
+            --cell-font: 14px;
+            --cell-number: 8px;
+        }
+
+        @media (min-width: 640px) {
+            :root {
+                --cell-size: 34px;
+                --cell-font: 16px;
+                --cell-number: 9px;
+            }
+        }
+
+        @media (min-width: 768px) {
+            :root {
+                --cell-size: 40px;
+                --cell-font: 20px;
+                --cell-number: 10px;
+            }
+        }
+
+        body {
+            background-color: #172554; /* Blue 950 (Dark Navy) */
+            color: #fff;
+            font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+            overflow-x: hidden;
+        }
+        
+        /* 3D Button Style */
+        .btn-3d {
+            transition: all 0.1s ease;
+            position: relative;
+            top: 0;
+            box-shadow: 0 4px 0 0 #1e3a8a, 0 5px 10px rgba(0,0,0,0.3); /* Blue 900 */
+        }
+        .btn-3d:active {
+            top: 4px;
+            box-shadow: 0 0 0 0 #1e3a8a, 0 2px 5px rgba(0,0,0,0.3);
+        }
+
+        .grid-cell-3d {
+            box-shadow: 2px 2px 0px 0px #1e3a8a, inset 1px 1px 3px rgba(255,255,255,0.8);
+            border: 1px solid #1d4ed8; /* Blue 700 */
+        }
+        
+        @keyframes klapKlip {
+            0% { background-color: #ffffff; transform: scale(1); }
+            25% { background-color: #fef08a; transform: scale(1.15); box-shadow: 0 0 15px #fef08a; z-index: 10; }
+            50% { background-color: #22c55e; transform: scale(1); }
+            75% { background-color: #fef08a; transform: scale(1.15); box-shadow: 0 0 15px #fef08a; z-index: 10; }
+            100% { background-color: #22c55e; transform: scale(1); }
+        }
+
+        .grid-cell-solved {
+            background-color: #22c55e !important; /* Green 500 */
+            color: white !important;
+            box-shadow: 2px 2px 0px 0px #166534, inset 1px 1px 3px rgba(255,255,255,0.4) !important;
+            border-color: #15803d !important;
+            animation: klapKlip 0.8s ease-in-out forwards;
+        }
+
+        input:focus {
+            outline: none;
+        }
+
+        /* Hide scrollbar for grid container but allow scroll */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+    
+    <!-- SCRIPT KEAMANAN -->
+    <script>
+        // Mencegah Klik Kanan (Context Menu)
+        document.addEventListener('contextmenu', event => event.preventDefault());
+
+        // Mencegah Shortcut Developer Tools (F12, Ctrl+Shift+I, Ctrl+Shift+J, Ctrl+U, dll)
+        document.onkeydown = function(e) {
+            if (e.keyCode == 123) { // F12
+                return false;
+            }
+            if (e.ctrlKey && e.shiftKey && e.keyCode == 'I'.charCodeAt(0)) { // Ctrl+Shift+I
+                return false;
+            }
+            if (e.ctrlKey && e.shiftKey && e.keyCode == 'C'.charCodeAt(0)) { // Ctrl+Shift+C
+                return false;
+            }
+            if (e.ctrlKey && e.shiftKey && e.keyCode == 'J'.charCodeAt(0)) { // Ctrl+Shift+J
+                return false;
+            }
+            if (e.ctrlKey && e.keyCode == 'U'.charCodeAt(0)) { // Ctrl+U (View Source)
+                return false;
+            }
+        };
+    </script>
+</head>
+<body>
+    <div id="root"></div>
+
+    <script type="text/babel">
+        const { useState, useEffect, useMemo, useRef } = React;
+
+        // --- AUDIO UTILITY (WEB AUDIO API) ---
+        const playSound = (type) => {
+            const AudioContext = window.AudioContext || window.webkitAudioContext;
+            if (!AudioContext) return;
+            const ctx = new AudioContext();
+            const osc = ctx.createOscillator();
+            const gain = ctx.createGain();
+            
+            osc.connect(gain);
+            gain.connect(ctx.destination);
+
+            if (type === 'correct') {
+                // Suara 'Ting' (Benar)
+                osc.type = 'sine';
+                osc.frequency.setValueAtTime(587.33, ctx.currentTime); // D5
+                osc.frequency.exponentialRampToValueAtTime(1174.66, ctx.currentTime + 0.1); // D6
+                gain.gain.setValueAtTime(0.5, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.4);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.4);
+            } else if (type === 'wrong') {
+                // Suara 'Tet-tot' (Salah)
+                osc.type = 'sawtooth';
+                osc.frequency.setValueAtTime(150, ctx.currentTime);
+                osc.frequency.exponentialRampToValueAtTime(100, ctx.currentTime + 0.3);
+                gain.gain.setValueAtTime(0.15, ctx.currentTime);
+                gain.gain.exponentialRampToValueAtTime(0.01, ctx.currentTime + 0.3);
+                osc.start();
+                osc.stop(ctx.currentTime + 0.3);
+            }
+        };
+
+        // --- ALGORITMA PEMBUAT GRID TTS OTOMATIS ---
+        function generateCrossword(wordsList) {
+            const SIZE = 40; // Max canvas size
+            let grid = Array(SIZE).fill(null).map(() => Array(SIZE).fill(null));
+            let placedWords = [];
+            
+            // Sort by length descending to place longest words first
+            let words = [...wordsList].sort((a, b) => b.answer.length - a.answer.length);
+
+            function canPlace(word, r, c, dir) {
+                for (let i = 0; i < word.length; i++) {
+                    let curR = dir === 'H' ? r : r + i;
+                    let curC = dir === 'H' ? c + i : c;
+
+                    if (curR < 0 || curR >= SIZE || curC < 0 || curC >= SIZE) return false;
+
+                    let cell = grid[curR][curC];
+                    if (cell && cell.char !== word[i]) return false; // Collision with different letter
+
+                    // Check neighbors to avoid adjacent words sticking together
+                    if (!cell) {
+                        if (dir === 'H') {
+                            if (curR > 0 && grid[curR-1][curC]) return false; // Top
+                            if (curR < SIZE-1 && grid[curR+1][curC]) return false; // Bottom
+                            if (i === 0 && curC > 0 && grid[curR][curC-1]) return false; // Left boundary
+                            if (i === word.length - 1 && curC < SIZE-1 && grid[curR][curC+1]) return false; // Right boundary
+                        } else {
+                            if (curC > 0 && grid[curR][curC-1]) return false; // Left
+                            if (curC < SIZE-1 && grid[curR][curC+1]) return false; // Right
+                            if (i === 0 && curR > 0 && grid[curR-1][curC]) return false; // Top boundary
+                            if (i === word.length - 1 && curR < SIZE-1 && grid[curR+1][curC]) return false; // Bottom boundary
+                        }
+                    }
+                }
+                return true;
+            }
+
+            function placeWord(wordObj, r, c, dir) {
+                const word = wordObj.answer;
+                const number = placedWords.length + 1;
+                let startCell = null;
+                
+                for (let i = 0; i < word.length; i++) {
+                    let curR = dir === 'H' ? r : r + i;
+                    let curC = dir === 'H' ? c + i : c;
+                    
+                    if (!grid[curR][curC]) {
+                        grid[curR][curC] = { char: word[i], words: [], r: curR, c: curC };
+                    }
+                    grid[curR][curC].words.push({ id: wordObj.id, dir: dir, number: number });
+                    
+                    if (i === 0) {
+                        grid[curR][curC].start = true;
+                        grid[curR][curC].number = number;
+                        startCell = { r: curR, c: curC };
+                    }
+                }
+                placedWords.push({ ...wordObj, r, c, dir, number });
+            }
+
+            // Place first word in middle
+            if (words.length > 0) {
+                let firstWord = words[0];
+                let initialDir = firstWord.direction === 'V' ? 'V' : 'H';
+                
+                let startC = initialDir === 'H' ? Math.floor((SIZE - firstWord.answer.length) / 2) : Math.floor(SIZE / 2);
+                let startR = initialDir === 'V' ? Math.floor((SIZE - firstWord.answer.length) / 2) : Math.floor(SIZE / 2);
+                
+                placeWord(firstWord, startR, startC, initialDir);
+                words.shift();
+            }
+
+            // Attempt to place remaining words
+            let unplaced = [];
+            let wordsToPlace = [...words];
+            let keepTrying = true;
+
+            // Pass 1: Try to intersect with existing words (Multi-pass algorithm)
+            while (keepTrying && wordsToPlace.length > 0) {
+                keepTrying = false;
+                let nextPass = [];
+
+                for (let wordObj of wordsToPlace) {
+                    let word = wordObj.answer;
+                    let placed = false;
+
+                    // Find all possible intersections
+                    for (let p of placedWords) {
+                        if (placed) break;
+                        let pWord = p.answer;
+                        
+                        for (let i = 0; i < word.length; i++) {
+                            if (placed) break;
+                            for (let j = 0; j < pWord.length; j++) {
+                                if (word[i] === pWord[j]) {
+                                    // Intersection found! Try to place
+                                    let newDir = p.dir === 'H' ? 'V' : 'H';
+                                    
+                                    // Cegah penempatan jika admin memaksa arah (H atau V) dan arahnya tidak cocok
+                                    if (wordObj.direction !== 'AUTO' && wordObj.direction !== newDir) {
+                                        continue; 
+                                    }
+
+                                    let newR = p.dir === 'H' ? p.r - i : p.r + j;
+                                    let newC = p.dir === 'H' ? p.c + j : p.c - i;
+
+                                    if (canPlace(word, newR, newC, newDir)) {
+                                        placeWord(wordObj, newR, newC, newDir);
+                                        placed = true;
+                                        keepTrying = true; // Retry remaining words to find newly opened intersections
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!placed) {
+                        nextPass.push(wordObj);
+                    }
+                }
+                wordsToPlace = nextPass;
+            }
+
+            // Pass 2: Place remaining words as standalone islands if they can't intersect at all
+            for (let wordObj of wordsToPlace) {
+                let word = wordObj.answer;
+                let placed = false;
+                
+                // Search for an empty spot in the grid
+                for (let r = 2; r < SIZE - 2; r++) {
+                    if (placed) break;
+                    for (let c = 2; c < SIZE - 2; c++) {
+                        if ((wordObj.direction === 'AUTO' || wordObj.direction === 'H') && canPlace(word, r, c, 'H')) {
+                            placeWord(wordObj, r, c, 'H');
+                            placed = true;
+                            break;
+                        } else if ((wordObj.direction === 'AUTO' || wordObj.direction === 'V') && canPlace(word, r, c, 'V')) {
+                            placeWord(wordObj, r, c, 'V');
+                            placed = true;
+                            break;
+                        }
+                    }
+                }
+                if (!placed) {
+                    unplaced.push(wordObj);
+                }
+            }
+
+            // Trim the grid to minimum bounding box
+            let minR = SIZE, maxR = 0, minC = SIZE, maxC = 0;
+            for (let r = 0; r < SIZE; r++) {
+                for (let c = 0; c < SIZE; c++) {
+                    if (grid[r][c]) {
+                        minR = Math.min(minR, r);
+                        maxR = Math.max(maxR, r);
+                        minC = Math.min(minC, c);
+                        maxC = Math.max(maxC, c);
+                    }
+                }
+            }
+
+            let finalGrid = [];
+            if (placedWords.length > 0) {
+                for (let r = minR; r <= maxR; r++) {
+                    let row = [];
+                    for (let c = minC; c <= maxC; c++) {
+                        row.push(grid[r][c]);
+                    }
+                    finalGrid.push(row);
+                }
+            }
+
+            return { grid: finalGrid, placedWords, unplaced };
+        }
+
+
+        // --- MAIN COMPONENT ---
+        const App = () => {
+            const [view, setView] = useState('play'); // Default langsung ke game
+            const [isAuthenticated, setIsAuthenticated] = useState(false); // State login Admin
+            const [showLoginModal, setShowLoginModal] = useState(false); // State Modal Login
+            const [loginInput, setLoginInput] = useState('');
+
+            const [wordsInput, setWordsInput] = useState([
+                { id: 1, answer: 'REACT', clue: 'Library JavaScript untuk UI', direction: 'AUTO', showClue: true },
+                { id: 2, answer: 'COMPONENT', clue: 'Bagian UI yang dapat digunakan kembali', direction: 'AUTO', showClue: true },
+                { id: 3, answer: 'STATE', clue: 'Penyimpanan data lokal dalam React', direction: 'AUTO', showClue: true },
+                { id: 4, answer: 'PROPS', clue: 'Data yang dilempar antar komponen', direction: 'AUTO', showClue: true },
+            ]);
+            const [settings, setSettings] = useState({
+                playMode: 'single', // 'single' | 'team'
+                inputMode: 'huruf', // 'huruf' | 'kata'
+                numberOfTeams: 2, // Default jumlah tim
+                showQuestionList: true, // Pengaturan global tampil/hilang semua pertanyaan
+                gameTitle: 'TTS 3D', // Pengaturan judul permainan
+                adminPassword: 'admin124', // Password Admin Default
+            });
+
+            // Game State
+            const [gameData, setGameData] = useState(null);
+            const [solvedCells, setSolvedCells] = useState(new Set()); // set of "r-c"
+            const [solvedWords, setSolvedWords] = useState(new Set()); // set of word ids
+            const [teamTurn, setTeamTurn] = useState(0); // 0, 1, 2... index tim
+            const [scores, setScores] = useState({ Single: 0, teams: [0, 0] });
+            
+            // Modal for 'kata' input mode
+            const [wordPrompt, setWordPrompt] = useState(null);
+
+            // Load Game Pertama Kali
+            useEffect(() => {
+                handleStartGame();
+                // eslint-disable-next-line react-hooks/exhaustive-deps
+            }, []);
+
+            // --- FITUR BACKUP & RESTORE ---
+            const fileInputRef = useRef(null);
+
+            const handleBackup = () => {
+                const dataStr = JSON.stringify({ wordsInput, settings }, null, 2);
+                const blob = new Blob([dataStr], { type: "application/json" });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement("a");
+                a.href = url;
+                a.download = "tts-backup.json";
+                a.click();
+                URL.revokeObjectURL(url);
+            };
+
+            const handleRestore = (event) => {
+                const file = event.target.files[0];
+                if (!file) return;
+                const reader = new FileReader();
+                reader.onload = (e) => {
+                    try {
+                        const data = JSON.parse(e.target.result);
+                        if (data.wordsInput && data.settings) {
+                            setWordsInput(data.wordsInput);
+                            setSettings(data.settings);
+                            alert("Data berhasil dipulihkan!");
+                        } else {
+                            alert("Format file JSON tidak sesuai untuk TTS ini.");
+                        }
+                    } catch (err) {
+                        alert("Gagal membaca file backup.");
+                    }
+                };
+                reader.readAsText(file);
+                event.target.value = null; // Reset agar bisa upload file yang sama lagi jika perlu
+            };
+
+            const handleStartGame = () => {
+                const cleanedWords = wordsInput
+                    .filter(w => w.answer.trim() && w.clue.trim())
+                    .map(w => ({...w, answer: w.answer.toUpperCase().replace(/\s/g, ''), direction: w.direction || 'AUTO', showClue: w.showClue !== false})); // clean spaces
+
+                if (cleanedWords.length < 2) {
+                    alert("Minimal masukkan 2 soal yang valid!");
+                    return;
+                }
+
+                const generated = generateCrossword(cleanedWords);
+                
+                if (generated.placedWords.length === 0) {
+                    alert("Gagal membuat grid. Coba kata-kata yang memiliki lebih banyak huruf yang sama/beririsan.");
+                    return;
+                }
+                
+                if (generated.unplaced.length > 0) {
+                    alert(`Ada ${generated.unplaced.length} kata yang tidak dapat disambungkan dan dilewati.`);
+                }
+
+                setGameData(generated);
+                setSolvedCells(new Set());
+                setSolvedWords(new Set());
+                setScores({ Single: 0, teams: Array(settings.numberOfTeams).fill(0) });
+                setTeamTurn(0);
+                setView('play');
+                setIsAuthenticated(false); // Mengunci kembali admin saat kembali ke game
+            };
+
+            const handleLetterInput = (r, c, char, actualChar) => {
+                if (char.toUpperCase() === actualChar) {
+                    playSound('correct');
+                    const newSolved = new Set(solvedCells);
+                    newSolved.add(`${r}-${c}`);
+                    setSolvedCells(newSolved);
+                    
+                    // Add score
+                    addScore(10);
+                    
+                    // Check if whole word is solved
+                    checkWordCompletion(newSolved);
+                } else if (char !== '') {
+                    playSound('wrong');
+                    // Wrong guess in team mode might change turn (optional), let's just keep it simple
+                    if(settings.playMode === 'team') {
+                        switchTurn();
+                    }
+                }
+            };
+
+            const handleWordGuess = (wordObj, guessedWord) => {
+                if (guessedWord.toUpperCase() === wordObj.answer) {
+                    playSound('correct');
+                    // Mark all cells of this word as solved
+                    const newSolved = new Set(solvedCells);
+                    for (let i = 0; i < wordObj.answer.length; i++) {
+                        let curR = wordObj.dir === 'H' ? wordObj.r : wordObj.r + i;
+                        let curC = wordObj.dir === 'H' ? wordObj.c + i : wordObj.c;
+                        // Map coordinates back to trimmed grid
+                        // We need the offset. Let's find the offset from placedWords vs finalGrid
+                        // Actually, wordObj.r and .c are absolute to the 40x40 grid. 
+                        // It's safer to just iterate the finalGrid and match the word id.
+                    }
+
+                    // Better approach: iterate grid to find cells belonging to this word id
+                    gameData.grid.forEach((row, rIdx) => {
+                        row.forEach((cell, cIdx) => {
+                            if (cell && cell.words.some(w => w.id === wordObj.id)) {
+                                newSolved.add(`${rIdx}-${cIdx}`);
+                            }
+                        });
+                    });
+
+                    setSolvedCells(newSolved);
+                    const newSolvedWords = new Set(solvedWords);
+                    newSolvedWords.add(wordObj.id);
+                    setSolvedWords(newSolvedWords);
+                    
+                    addScore(wordObj.answer.length * 10);
+                    setWordPrompt(null);
+                } else {
+                    playSound('wrong');
+                    alert("Jawaban Salah!");
+                    if(settings.playMode === 'team') switchTurn();
+                }
+            };
+
+            const checkWordCompletion = (currentSolvedCells) => {
+                let newSolvedWords = new Set(solvedWords);
+                gameData.placedWords.forEach(word => {
+                    if (newSolvedWords.has(word.id)) return;
+                    
+                    let allSolved = true;
+                    // Find all cells for this word in final grid
+                    gameData.grid.forEach((row, rIdx) => {
+                        row.forEach((cell, cIdx) => {
+                            if (cell && cell.words.some(w => w.id === word.id)) {
+                                if (!currentSolvedCells.has(`${rIdx}-${cIdx}`)) {
+                                    allSolved = false;
+                                }
+                            }
+                        });
+                    });
+
+                    if (allSolved) {
+                        newSolvedWords.add(word.id);
+                        addScore(50); // Bonus for completing word
+                    }
+                });
+                setSolvedWords(newSolvedWords);
+            };
+
+            const addScore = (points) => {
+                if (settings.playMode === 'team') {
+                    setScores(prev => {
+                        const newTeams = [...prev.teams];
+                        newTeams[teamTurn] += points;
+                        return { ...prev, teams: newTeams };
+                    });
+                } else {
+                    setScores(prev => ({ ...prev, Single: prev.Single + points }));
+                }
+            };
+
+            const switchTurn = () => {
+                setTeamTurn(prev => (prev + 1) % settings.numberOfTeams);
+            };
+
+            const cellClick = (cell, r, c) => {
+                if (!cell) return;
+                
+                if (settings.inputMode === 'kata') {
+                    // Find which word(s) this cell belongs to
+                    if (cell.words.length === 1) {
+                        const wData = gameData.placedWords.find(w => w.id === cell.words[0].id);
+                        if (!solvedWords.has(wData.id)) setWordPrompt(wData);
+                    } else if (cell.words.length > 1) {
+                        // Intersection, prompt user to pick Across or Down
+                        const w1 = gameData.placedWords.find(w => w.id === cell.words[0].id);
+                        const w2 = gameData.placedWords.find(w => w.id === cell.words[1].id);
+                        
+                        // Simple custom prompt logic, for simplicity we pick the first unsolved one
+                        if (!solvedWords.has(w1.id)) setWordPrompt(w1);
+                        else if (!solvedWords.has(w2.id)) setWordPrompt(w2);
+                    }
+                }
+            };
+
+            const handleLogin = () => {
+                if (loginInput === settings.adminPassword) {
+                    setIsAuthenticated(true);
+                    setShowLoginModal(false);
+                    setLoginInput('');
+                    setView('admin');
+                } else {
+                    alert('Password Salah!');
+                }
+            };
+
+            return (
+                <div className="min-h-screen p-3 sm:p-4 md:p-8 flex flex-col items-center">
+                    
+                    {/* Header */}
+                    <div className="w-full max-w-4xl flex justify-between items-center bg-blue-600 border-4 border-blue-800 shadow-3d rounded-2xl p-4 mb-8">
+                        <h1 className="text-xl sm:text-2xl md:text-3xl font-extrabold text-white tracking-wider flex items-center gap-2" style={{ textShadow: '2px 2px 0 #1e3a8a' }}>
+                            <i className="ph-fill ph-grid-four text-2xl sm:text-3xl md:text-4xl"></i> {settings.gameTitle || 'TTS 3D'}
+                        </h1>
+                        {view === 'play' && (
+                            <button 
+                                onClick={() => setShowLoginModal(true)}
+                                className="btn-3d bg-blue-800 text-white p-2 sm:p-3 rounded-xl hover:bg-blue-900 border-b-4 border-blue-950 flex items-center justify-center transition-transform hover:scale-105"
+                                title="Pengaturan Admin"
+                            >
+                                <i className="ph-bold ph-gear text-xl sm:text-2xl"></i>
+                            </button>
+                        )}
+                    </div>
+
+                    {/* MODAL LOGIN ADMIN */}
+                    {showLoginModal && (
+                        <div className="fixed inset-0 bg-black/70 flex justify-center items-center z-50 p-4">
+                            <div className="bg-blue-500 border-4 border-blue-700 shadow-[0_15px_30px_rgba(0,0,0,0.5)] rounded-2xl p-6 w-full max-w-sm transform transition-all scale-100 flex flex-col relative">
+                                <button onClick={() => setShowLoginModal(false)} className="absolute top-4 right-4 text-blue-900 hover:text-white">
+                                    <i className="ph-bold ph-x text-xl"></i>
+                                </button>
+                                <h2 className="text-xl sm:text-2xl font-bold mb-6 flex items-center gap-2 text-white">
+                                    <i className="ph ph-lock-key"></i> Login Admin
+                                </h2>
+                                <input 
+                                    type="password" 
+                                    value={loginInput}
+                                    onChange={(e) => setLoginInput(e.target.value)}
+                                    onKeyDown={(e) => {
+                                        if (e.key === 'Enter') handleLogin();
+                                    }}
+                                    autoFocus
+                                    className="w-full bg-blue-100 text-blue-950 font-bold px-4 py-3 rounded-xl border-2 border-blue-300 focus:border-blue-500 mb-6 text-center text-base sm:text-lg tracking-widest"
+                                    placeholder="Masukkan Password..."
+                                />
+                                <button 
+                                    onClick={handleLogin}
+                                    className="w-full btn-3d bg-green-500 hover:bg-green-400 text-white text-lg sm:text-xl py-3 rounded-xl font-bold border-b-4 border-green-700"
+                                >
+                                    Masuk
+                                </button>
+                            </div>
+                        </div>
+                    )}
+
+                    {/* ADMIN SETUP VIEW */}
+                    {view === 'admin' && isAuthenticated && (
+                        <div className="w-full max-w-4xl bg-blue-500 border-4 border-blue-700 shadow-3d rounded-2xl p-4 sm:p-6 md:p-8 text-blue-50 relative">
+                            
+                            <h2 className="text-xl sm:text-2xl font-bold mb-6 border-b-2 border-blue-400 pb-2 flex items-center gap-2">
+                                <i className="ph ph-gear-six"></i> Pengaturan Permainan
+                            </h2>
+                            
+                            {/* Settings */}
+                            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-8 bg-blue-600 p-4 rounded-xl border-2 border-blue-700 shadow-inner">
+                                <div>
+                                    <h3 className="font-bold text-base sm:text-lg mb-3">Judul Permainan:</h3>
+                                    <input 
+                                        type="text" 
+                                        value={settings.gameTitle}
+                                        onChange={(e) => setSettings({...settings, gameTitle: e.target.value})}
+                                        className="w-full bg-blue-100 text-blue-950 font-bold px-3 py-2 rounded-lg border-2 border-blue-300 focus:border-blue-500"
+                                        placeholder="Masukkan Judul TTS..."
+                                    />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-base sm:text-lg mb-3">Password Admin:</h3>
+                                    <input 
+                                        type="text" 
+                                        value={settings.adminPassword}
+                                        onChange={(e) => setSettings({...settings, adminPassword: e.target.value})}
+                                        className="w-full bg-blue-100 text-blue-950 font-bold px-3 py-2 rounded-lg border-2 border-blue-300 focus:border-blue-500"
+                                        placeholder="Ubah Password..."
+                                    />
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-base sm:text-lg mb-3">Mode Pemain:</h3>
+                                    <div className="flex flex-wrap gap-4">
+                                        <label className="flex items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                            <input type="radio" name="playMode" value="single" 
+                                                checked={settings.playMode === 'single'}
+                                                onChange={() => setSettings({...settings, playMode: 'single'})}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                            <span className="text-sm sm:text-base">Single Player</span>
+                                        </label>
+                                        <div className="flex gap-2 w-full sm:w-auto">
+                                            <label className="flex flex-1 sm:flex-none items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                                <input type="radio" name="playMode" value="team" 
+                                                    checked={settings.playMode === 'team'}
+                                                    onChange={() => setSettings({...settings, playMode: 'team'})}
+                                                    className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                                <span className="text-sm sm:text-base">Tim</span>
+                                            </label>
+                                            {settings.playMode === 'team' && (
+                                                <input type="number" min="2" max="10"
+                                                    value={settings.numberOfTeams}
+                                                    onChange={(e) => setSettings({...settings, numberOfTeams: Math.max(2, parseInt(e.target.value) || 2)})}
+                                                    className="w-16 bg-blue-100 text-blue-950 font-bold px-2 py-1 rounded-lg outline-none text-center shadow-inner"
+                                                    title="Jumlah Tim"
+                                                />
+                                            )}
+                                        </div>
+                                    </div>
+                                </div>
+                                <div>
+                                    <h3 className="font-bold text-base sm:text-lg mb-3">Mode Penebakan:</h3>
+                                    <div className="flex flex-wrap gap-4">
+                                        <label className="flex items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                            <input type="radio" name="inputMode" value="huruf" 
+                                                checked={settings.inputMode === 'huruf'}
+                                                onChange={() => setSettings({...settings, inputMode: 'huruf'})}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                            <span className="text-sm sm:text-base">Per Huruf</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                            <input type="radio" name="inputMode" value="kata" 
+                                                checked={settings.inputMode === 'kata'}
+                                                onChange={() => setSettings({...settings, inputMode: 'kata'})}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                            <span className="text-sm sm:text-base">Per Kata</span>
+                                        </label>
+                                    </div>
+                                </div>
+                                <div className="md:col-span-2 lg:col-span-1">
+                                    <h3 className="font-bold text-base sm:text-lg mb-3">Daftar Pertanyaan di Kuis:</h3>
+                                    <div className="flex flex-col gap-2">
+                                        <label className="flex items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                            <input type="radio" name="showQuestionList" value="true" 
+                                                checked={settings.showQuestionList === true}
+                                                onChange={() => setSettings({...settings, showQuestionList: true})}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                            <span className="text-sm sm:text-base">Tampilkan Seluruhnya</span>
+                                        </label>
+                                        <label className="flex items-center gap-2 cursor-pointer bg-blue-700 px-3 sm:px-4 py-2 rounded-lg border-2 border-transparent hover:border-blue-300 transition">
+                                            <input type="radio" name="showQuestionList" value="false" 
+                                                checked={settings.showQuestionList === false}
+                                                onChange={() => setSettings({...settings, showQuestionList: false})}
+                                                className="w-4 h-4 sm:w-5 sm:h-5 accent-blue-300" />
+                                            <span className="text-sm sm:text-base">Sembunyikan Semuanya</span>
+                                        </label>
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Words List */}
+                            <h3 className="text-lg sm:text-xl font-bold mb-4 flex justify-between items-center">
+                                <span>Daftar Soal & Jawaban</span>
+                                <button 
+                                    onClick={() => setWordsInput([...wordsInput, { id: Date.now(), answer: '', clue: '', direction: 'AUTO', showClue: true }])}
+                                    className="btn-3d bg-blue-400 hover:bg-blue-300 text-blue-950 px-3 py-1 rounded-lg text-sm font-bold border-b-4 border-blue-600 flex items-center gap-1">
+                                    <i className="ph ph-plus-circle text-lg"></i> Tambah
+                                </button>
+                            </h3>
+                            
+                            <div className="space-y-4 mb-8">
+                                {wordsInput.map((item, index) => (
+                                    <div key={item.id} className="flex flex-col md:flex-row gap-3 bg-blue-800 p-3 sm:p-4 rounded-xl shadow-inner border border-blue-900">
+                                        <div className="flex-1">
+                                            <label className="text-xs font-bold text-blue-300 mb-1 block">Jawaban (Tanpa Spasi)</label>
+                                            <input 
+                                                type="text" 
+                                                value={item.answer}
+                                                onChange={(e) => {
+                                                    const newW = [...wordsInput];
+                                                    newW[index] = { ...newW[index], answer: e.target.value.toUpperCase().replace(/[^A-Z]/g, '') };
+                                                    setWordsInput(newW);
+                                                }}
+                                                className="w-full bg-blue-100 text-blue-950 font-bold px-3 py-2 rounded-lg border-2 border-blue-300 focus:border-blue-500 uppercase text-sm sm:text-base"
+                                                placeholder="MISAL: REACT"
+                                            />
+                                        </div>
+                                        <div className="flex-[2]">
+                                            <label className="text-xs font-bold text-blue-300 mb-1 block">Pertanyaan / Clue</label>
+                                            <div className="flex flex-col sm:flex-row gap-2">
+                                                <input 
+                                                    type="text" 
+                                                    value={item.clue}
+                                                    onChange={(e) => {
+                                                        const newW = [...wordsInput];
+                                                        newW[index] = { ...newW[index], clue: e.target.value };
+                                                        setWordsInput(newW);
+                                                    }}
+                                                    className="w-full bg-blue-100 text-blue-950 px-3 py-2 rounded-lg border-2 border-blue-300 focus:border-blue-500 text-sm sm:text-base"
+                                                    placeholder="Deskripsi untuk jawaban..."
+                                                />
+                                                <div className="flex gap-2">
+                                                    <select
+                                                        value={item.direction || 'AUTO'}
+                                                        onChange={(e) => {
+                                                            const newW = [...wordsInput];
+                                                            newW[index] = { ...newW[index], direction: e.target.value };
+                                                            setWordsInput(newW);
+                                                        }}
+                                                        className="flex-1 sm:flex-none bg-blue-100 text-blue-950 px-2 py-2 rounded-lg border-2 border-blue-300 font-bold focus:border-blue-500 cursor-pointer text-sm shrink-0"
+                                                    >
+                                                        <option value="AUTO">Arah: Bebas</option>
+                                                        <option value="H">Mendatar</option>
+                                                        <option value="V">Menurun</option>
+                                                    </select>
+                                                    <button 
+                                                        onClick={() => setWordsInput(wordsInput.filter(w => w.id !== item.id))}
+                                                        className="bg-red-600 hover:bg-red-500 text-white p-2 rounded-lg shadow-md font-bold flex-shrink-0"
+                                                        title="Hapus baris">
+                                                        <i className="ph ph-trash"></i>
+                                                    </button>
+                                                </div>
+                                            </div>
+                                            <div className="mt-3">
+                                                <label className="flex items-center gap-2 cursor-pointer text-sm text-blue-200 hover:text-white w-max">
+                                                    <input 
+                                                        type="checkbox" 
+                                                        checked={item.showClue !== false}
+                                                        onChange={(e) => {
+                                                            const newW = [...wordsInput];
+                                                            newW[index] = { ...newW[index], showClue: e.target.checked };
+                                                            setWordsInput(newW);
+                                                        }}
+                                                        className="w-4 h-4 accent-blue-500 cursor-pointer"
+                                                    />
+                                                    <span>Tampilkan Clue di permainan</span>
+                                                </label>
+                                            </div>
+                                        </div>
+                                    </div>
+                                ))}
+                            </div>
+
+                            {/* Panel Backup & Restore */}
+                            <div className="w-full bg-[#1e293b] border border-dashed border-[#10b981] rounded-xl p-4 sm:p-5 mb-8 text-slate-200 shadow-inner">
+                                <h3 className="text-lg sm:text-xl font-bold text-[#10b981] mb-2">Simpan & Pulihkan Data Anda</h3>
+                                <p className="text-xs sm:text-sm text-slate-300 mb-5 leading-relaxed">
+                                    Karena aplikasi ini berjalan mandiri tanpa database, gunakan fitur di bawah ini untuk mengamankan karya tutorial Anda ke komputer (Backup) dan menampilkannya kembali esok hari (Restore).
+                                </p>
+                                <div className="flex flex-col sm:flex-row gap-3 sm:gap-4">
+                                    <button 
+                                        onClick={handleBackup}
+                                        className="flex-1 btn-3d bg-[#10b981] hover:bg-[#059669] text-white font-bold py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex justify-center items-center gap-2 border-b-4 border-[#047857] text-sm sm:text-base">
+                                        <i className="ph ph-download-simple text-lg sm:text-xl"></i> Download Backup
+                                    </button>
+                                    <input 
+                                        type="file" 
+                                        accept=".json" 
+                                        ref={fileInputRef} 
+                                        onChange={handleRestore} 
+                                        className="hidden" 
+                                    />
+                                    <button 
+                                        onClick={() => fileInputRef.current.click()}
+                                        className="flex-1 btn-3d bg-[#334155] hover:bg-[#475569] text-white font-bold py-2 sm:py-3 px-3 sm:px-4 rounded-lg flex justify-center items-center gap-2 border-b-4 border-[#0f172a] text-sm sm:text-base">
+                                        <i className="ph ph-upload-simple text-lg sm:text-xl"></i> Upload Restore
+                                    </button>
+                                </div>
+                            </div>
+
+                            {/* Start Button */}
+                            <button 
+                                onClick={handleStartGame}
+                                className="w-full btn-3d bg-green-500 hover:bg-green-400 text-white text-lg sm:text-xl py-3 sm:py-4 rounded-xl font-bold border-b-4 border-green-700 flex justify-center items-center gap-2">
+                                <i className="ph-fill ph-play-circle text-2xl"></i> Mulai Mainkan TTS
+                            </button>
+                        </div>
+                    )}
+
+
+                    {/* PLAY VIEW */}
+                    {view === 'play' && gameData && (
+                        <div className={`w-full flex flex-col ${settings.showQuestionList ? 'lg:flex-row' : ''} gap-4 sm:gap-6 items-start justify-center`}>
+                            
+                            {/* Kiri: Papan TTS */}
+                            <div className={`w-full bg-blue-600 border-4 border-blue-800 shadow-3d rounded-2xl p-3 sm:p-4 overflow-hidden relative ${settings.showQuestionList ? 'lg:w-2/3' : 'max-w-4xl'}`}>
+                                
+                                {/* Info Banner */}
+                                <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-4 bg-blue-800 p-3 rounded-xl text-white font-bold border-2 border-blue-900 shadow-inner gap-3 sm:gap-0">
+                                    <div className="text-sm sm:text-base">Mode: {settings.inputMode === 'kata' ? 'Tebak Per Kata' : 'Tebak Per Huruf'}</div>
+                                    {settings.playMode === 'team' ? (
+                                        <div className="flex flex-wrap gap-2 items-center w-full sm:w-auto">
+                                            {scores.teams.map((score, idx) => (
+                                                <div key={idx} className={`px-2 sm:px-3 py-1 rounded-lg border-2 text-xs sm:text-sm ${teamTurn === idx ? 'bg-blue-400 border-white shadow-lg scale-110 z-10' : 'bg-blue-900 border-transparent text-blue-500 opacity-70'} transition-all`}>
+                                                    Tim {idx + 1}: {score}
+                                                </div>
+                                            ))}
+                                            <button onClick={switchTurn} className="btn-3d bg-slate-600 px-2 sm:px-3 py-1 ml-auto sm:ml-2 rounded-lg text-xs sm:text-sm border-b-2 border-slate-800 flex items-center gap-1">
+                                                Giliran <i className="ph ph-arrows-left-right"></i>
+                                            </button>
+                                        </div>
+                                    ) : (
+                                        <div className="text-lg sm:text-xl text-blue-300">Skor: {scores.Single}</div>
+                                    )}
+                                </div>
+
+                                {/* Papan Grid TTS */}
+                                <div className="relative w-full">
+                                    <div className="overflow-auto no-scrollbar p-2 sm:p-4 bg-[#172554] rounded-xl border-[4px] sm:border-[6px] border-blue-900 shadow-inner flex justify-center items-center min-h-[300px] sm:min-h-[400px]">
+                                        <div 
+                                            className="relative"
+                                            style={{ 
+                                                display: 'grid', 
+                                                gridTemplateColumns: `repeat(${gameData.grid[0].length}, var(--cell-size))`,
+                                                gap: '2px'
+                                            }}
+                                        >
+                                            {gameData.grid.map((row, rIdx) => (
+                                                row.map((cell, cIdx) => {
+                                                    if (!cell) {
+                                                        return <div key={`${rIdx}-${cIdx}`} className="bg-transparent" style={{ width: 'var(--cell-size)', height: 'var(--cell-size)' }}></div>;
+                                                    }
+
+                                                    const isSolved = solvedCells.has(`${rIdx}-${cIdx}`);
+                                                    const isClickable = settings.inputMode === 'kata' && !isSolved;
+
+                                                    return (
+                                                        <div 
+                                                            key={`${rIdx}-${cIdx}`} 
+                                                            className={`relative flex justify-center items-center font-extrabold transition-colors duration-300 select-none
+                                                                ${isSolved ? 'grid-cell-solved' : 'bg-white text-black grid-cell-3d'}
+                                                                ${isClickable ? 'cursor-pointer hover:bg-blue-200' : ''}
+                                                            `}
+                                                            style={{ width: 'var(--cell-size)', height: 'var(--cell-size)', fontSize: 'var(--cell-font)' }}
+                                                            onClick={() => cellClick(cell, rIdx, cIdx)}
+                                                        >
+                                                            {cell.number && (
+                                                                <span className="absolute top-0 left-0.5 font-bold leading-none mt-0.5 text-blue-800" style={{ fontSize: 'var(--cell-number)' }}>
+                                                                    {cell.number}
+                                                                </span>
+                                                            )}
+                                                            
+                                                            {settings.inputMode === 'huruf' ? (
+                                                                <input
+                                                                    type="text"
+                                                                    maxLength="1"
+                                                                    disabled={isSolved}
+                                                                    className={`w-full h-full text-center bg-transparent uppercase focus:bg-blue-200 font-extrabold outline-none ${isSolved ? 'text-white' : 'text-gray-900'}`}
+                                                                    style={{ fontSize: 'inherit' }}
+                                                                    value={isSolved ? cell.char : ''}
+                                                                    onChange={(e) => handleLetterInput(rIdx, cIdx, e.target.value, cell.char)}
+                                                                />
+                                                            ) : (
+                                                                <span>{isSolved ? cell.char : ''}</span>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })
+                                            ))}
+                                        </div>
+                                    </div>
+                                    <div className="absolute bottom-2 sm:bottom-3 right-3 sm:right-5 text-blue-400 opacity-60 tracking-widest pointer-events-none select-none" style={{ fontFamily: 'cursive, "Comic Sans MS", "Brush Script MT"', fontSize: '0.8rem' }}>
+                                        ala Giensoe
+                                    </div>
+                                </div>
+                            </div>
+
+                            {/* Kanan: Daftar Pertanyaan (Clues) */}
+                            {settings.showQuestionList && (
+                                <div className="w-full lg:w-1/3 flex flex-col gap-4 sm:gap-6">
+                                    
+                                    {/* Mendatar */}
+                                    <div className="bg-blue-500 border-4 border-blue-700 shadow-3d rounded-2xl p-3 sm:p-4">
+                                        <h3 className="text-lg sm:text-xl font-bold text-white mb-3 bg-blue-800 px-3 py-1 rounded-lg inline-block border-2 border-blue-900 shadow-sm">
+                                            MENDATAR
+                                        </h3>
+                                        <ul className="space-y-2">
+                                            {gameData.placedWords.filter(w => w.dir === 'H').map(w => (
+                                                <li key={w.id} className={`p-2 rounded-lg font-medium text-xs sm:text-sm flex gap-2 border-2 ${solvedWords.has(w.id) ? 'bg-green-600 text-white border-green-800 shadow-inner' : 'bg-blue-100 text-blue-950 border-blue-300 shadow-sm'}`}>
+                                                    <span className="font-bold shrink-0">{w.number}.</span>
+                                                    <span>{w.showClue ? w.clue : <span className="italic opacity-60">*** (Pertanyaan Disembunyikan) ***</span>}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+
+                                    {/* Menurun */}
+                                    <div className="bg-blue-500 border-4 border-blue-700 shadow-3d rounded-2xl p-3 sm:p-4">
+                                        <h3 className="text-lg sm:text-xl font-bold text-white mb-3 bg-blue-800 px-3 py-1 rounded-lg inline-block border-2 border-blue-900 shadow-sm">
+                                            MENURUN
+                                        </h3>
+                                        <ul className="space-y-2">
+                                            {gameData.placedWords.filter(w => w.dir === 'V').map(w => (
+                                                <li key={w.id} className={`p-2 rounded-lg font-medium text-xs sm:text-sm flex gap-2 border-2 ${solvedWords.has(w.id) ? 'bg-green-600 text-white border-green-800 shadow-inner' : 'bg-blue-100 text-blue-950 border-blue-300 shadow-sm'}`}>
+                                                    <span className="font-bold shrink-0">{w.number}.</span>
+                                                    <span>{w.showClue ? w.clue : <span className="italic opacity-60">*** (Pertanyaan Disembunyikan) ***</span>}</span>
+                                                </li>
+                                            ))}
+                                        </ul>
+                                    </div>
+                                </div>
+                            )}
+                        </div>
+                    )}
+
+                    {/* MODAL TEBAK KATA (Untuk mode "Per Kata") */}
+                    {wordPrompt && (
+                        <div className="fixed inset-0 bg-black/70 flex justify-center items-center z-50 p-4">
+                            <div className="bg-blue-500 border-4 border-blue-700 shadow-[0_15px_30px_rgba(0,0,0,0.5)] rounded-2xl p-4 sm:p-6 w-full max-w-md transform transition-all scale-100">
+                                <h3 className="text-lg sm:text-xl font-bold text-white mb-2 flex items-center justify-between">
+                                    <span>Tebak Kata ({wordPrompt.dir === 'H' ? 'Mendatar' : 'Menurun'} - {wordPrompt.number})</span>
+                                    <button onClick={() => setWordPrompt(null)} className="text-blue-900 hover:text-white">
+                                        <i className="ph-bold ph-x"></i>
+                                    </button>
+                                </h3>
+                                <p className="bg-blue-800 text-blue-100 p-3 rounded-xl mb-4 shadow-inner text-xs sm:text-sm font-medium border border-blue-900">
+                                    Clue: {wordPrompt.showClue ? wordPrompt.clue : <span className="italic opacity-70">*** (Pertanyaan Disembunyikan) ***</span>}
+                                    <br/><span className="text-[10px] sm:text-xs text-blue-300 mt-1 block">({wordPrompt.answer.length} Huruf)</span>
+                                </p>
+                                
+                                <form onSubmit={(e) => {
+                                    e.preventDefault();
+                                    handleWordGuess(wordPrompt, e.target.guess.value);
+                                }}>
+                                    <input 
+                                        type="text" 
+                                        name="guess" 
+                                        autoFocus
+                                        autoComplete="off"
+                                        maxLength={wordPrompt.answer.length}
+                                        className="w-full text-xl sm:text-2xl font-bold text-center py-2 sm:py-3 rounded-xl bg-blue-50 text-blue-900 border-4 border-blue-300 focus:border-green-500 uppercase mb-4 shadow-inner tracking-widest"
+                                        placeholder="_ _ _ _ _"
+                                    />
+                                    <div className="flex gap-2 sm:gap-3">
+                                        <button type="button" onClick={() => setWordPrompt(null)} className="flex-1 btn-3d bg-blue-700 hover:bg-blue-800 text-white font-bold py-2 sm:py-3 rounded-xl border-b-4 border-blue-900 text-sm sm:text-base">
+                                            Batal
+                                        </button>
+                                        <button type="submit" className="flex-1 btn-3d bg-green-500 hover:bg-green-400 text-white font-bold py-2 sm:py-3 rounded-xl border-b-4 border-green-700 text-sm sm:text-base">
+                                            Jawab
+                                        </button>
+                                    </div>
+                                </form>
+                            </div>
+                        </div>
+                    )}
+
+                </div>
+            );
+        };
+
+        const root = ReactDOM.createRoot(document.getElementById('root'));
+        root.render(<App />);
+    </script>
+</body>
+</html>
